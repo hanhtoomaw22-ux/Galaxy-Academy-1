@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Galaxy Academy: Loud & Infinite</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --neon-blue: #00f2ff;
+            --neon-pink: #ff00e1;
+            --bg: #02020a;
+            --correct: #00ff88;
+            --wrong: #ff3333;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Rajdhani', sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { background: var(--bg); color: white; overflow: hidden; touch-action: manipulation; width: 100vw; height: 100vh; }
+
+        canvas { position: fixed; top: 0; left: 0; z-index: 1; pointer-events: none; }
+
+        #game-layer { position: relative; z-index: 10; display: flex; flex-direction: column; height: 100vh; padding: 15px; }
+
+        .header { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .panel { background: rgba(0, 0, 0, 0.8); border: 1px solid var(--neon-blue); padding: 10px; border-radius: 12px; text-align: center; }
+        .label { font-family: 'Orbitron'; font-size: 8px; color: var(--neon-blue); display: block; margin-bottom: 4px; }
+        .val { font-size: 16px; font-weight: bold; }
+
+        #quiz-card { background: rgba(10, 10, 30, 0.95); border: 2px solid var(--neon-blue); border-radius: 20px; padding: 25px; flex-grow: 1; display: flex; flex-direction: column; justify-content: center; }
+        #cat-tag { align-self: flex-start; background: var(--neon-pink); padding: 2px 12px; border-radius: 4px; font-family: 'Orbitron'; font-size: 10px; margin-bottom: 15px; }
+        #q-text { font-size: 22px; margin-bottom: 25px; line-height: 1.2; }
+        .ans-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--neon-blue);
+            color: white;
+            padding: 18px 10px;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .btn:active { transform: scale(0.95); background: var(--neon-blue); color: black; }
+        .btn.correct { background: var(--correct) !important; color: black; border-color: var(--correct); }
+        .btn.wrong { background: var(--wrong) !important; border-color: var(--wrong); }
+
+        .full-overlay {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0,0,0,0.98); display: none; z-index: 9999;
+            flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px;
+        }
+
+        .action-btn {
+            width: 260px; padding: 20px; border-radius: 50px; background: var(--neon-blue); color: black;
+            font-family: 'Orbitron'; font-weight: bold; border: none; font-size: 16px; cursor: pointer;
+            box-shadow: 0 0 20px var(--neon-blue); margin-top: 20px;
+        }
+
+        .fact-box { background: #111; border-left: 5px solid var(--neon-pink); padding: 20px; margin: 20px 0; text-align: left; width: 100%; max-width: 400px; }
+    </style>
+</head>
+<body>
+
+<canvas id="starfield"></canvas>
+
+<div id="start-scr" class="full-overlay" style="display: flex;">
+    <h1 style="font-family:'Orbitron'; font-size: 32px; color: var(--neon-pink);">GALAXY ACADEMY</h1>
+    <p style="color: #888; margin-top: 10px;">Infinite Science Exploration</p>
+    <button class="action-btn" onclick="launch()">INITIALIZE MISSION</button>
+</div>
+
+<div id="level-scr" class="full-overlay">
+    <h1 style="font-family:'Orbitron'; font-size: 28px; color: var(--neon-blue);">MISSION SUCCESS!</h1>
+    <p id="rank-name" style="font-size: 22px; color: var(--neon-pink); margin-top: 10px;"></p>
+    <div class="fact-box">
+        <strong style="color: var(--neon-blue); font-size: 12px;">NEW DATA ACQUIRED:</strong>
+        <p id="fact-text" style="font-size: 16px; margin-top: 8px;"></p>
+    </div>
+    <button class="action-btn" onclick="resume()">RESUME GALAXY TRIP</button>
+</div>
+
+<div id="game-layer">
+    <div class="header">
+        <div class="panel"><span class="label">RANK</span><span id="ui-rank" class="val" style="color:var(--neon-pink)">CADET</span></div>
+        <div class="panel"><span class="label">LEVEL</span><span id="ui-lvl" class="val">1</span></div>
+        <div class="panel"><span class="label">XP</span><span id="ui-xp" class="val">0/100</span></div>
+    </div>
+
+    <div id="quiz-card">
+        <div id="cat-tag">SPACE DATA</div>
+        <p id="q-text">Connecting to Galactic Network...</p>
+        <div id="ans-box" class="ans-grid"></div>
+    </div>
+</div>
+
+<script>
+    // --- AUDIO ENGINE (BOOSTED) ---
+    let audioCtx;
+    const MASTER_VOL = 0.4; // Increased from 0.1 for louder sound
+
+    function playSfx(freq, type, duration, volume = MASTER_VOL) {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        
+        // Volume Envelope: Start loud, fade slightly
+        gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+        
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+    }
+
+    const sfx = {
+        correct: () => {
+            playSfx(523.25, 'sine', 0.15, MASTER_VOL); // C5
+            setTimeout(() => playSfx(659.25, 'sine', 0.2, MASTER_VOL), 80); // E5
+        },
+        wrong: () => {
+            playSfx(110, 'sawtooth', 0.4, MASTER_VOL * 0.5); // Low buzz
+        },
+        level: () => {
+            const notes = [523, 659, 783, 1046]; // C major arpeggio
+            notes.forEach((f, i) => {
+                setTimeout(() => playSfx(f, 'square', 0.4, MASTER_VOL * 0.3), i * 120);
+            });
+        },
+        click: () => playSfx(880, 'sine', 0.08, MASTER_VOL * 0.5)
+    };
+
+    // --- GAME LOGIC (INFINITE & NO REPEATS) ---
+    const state = { xp: 0, lvl: 1, rankIdx: 0, 
+        ranks: ["CADET", "PILOT", "COMMANDER", "RESEARCHER", "ENGINEER", "TECH LORD", "COSMIC SAGE"],
+        usedStatic: new Set() 
+    };
+
+    const staticDB = [
+        { q: "Which planet is known as the 'Red Planet'?", a: ["Venus", "Mars", "Jupiter", "Saturn"], c: 1, cat: "Space" },
+        { q: "What is the chemical symbol for Water?", a: ["CO2", "H2O", "O2", "NaCl"], c: 1, cat: "Chemistry" },
+        { q: "How many legs does a spider have?", a: ["6", "8", "10", "12"], c: 1, cat: "Biology" },
+        { q: "What is the closest star to Earth?", a: ["Sirius", "Alpha Centauri", "The Sun", "Betelgeuse"], c: 2, cat: "Space" },
+        { q: "Which gas is most common in Earth's atmosphere?", a: ["Oxygen", "Nitrogen", "Carbon", "Argon"], c: 1, cat: "Earth" }
+    ];
+
+    function generateQuestion() {
+        // Try static first, then go infinite
+        if (state.usedStatic.size < staticDB.length && Math.random() > 0.3) {
+            let idx; 
+            do { idx = Math.floor(Math.random() * staticDB.length); } 
+            while (state.usedStatic.has(idx));
+            state.usedStatic.add(idx); 
+            return staticDB[idx];
+        } else {
+            // Infinite Math/Science Logic
+            const types = ['add', 'mult', 'const'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            
+            if(type === 'add') {
+                const n1 = Math.floor(Math.random() * 100);
+                const n2 = Math.floor(Math.random() * 100);
+                const ans = n1 + n2;
+                const opts = [ans, ans+10, ans-5, ans+2].sort(() => Math.random() - 0.5);
+                return { q: `Compute Delta: ${n1} + ${n2} = ?`, a: opts.map(String), c: opts.indexOf(ans), cat: "Math" };
+            } else {
+                const n1 = Math.floor(Math.random() * 12) + 2;
+                const n2 = Math.floor(Math.random() * 12) + 2;
+                const ans = n1 * n2;
+                const opts = [ans, ans+4, ans*2, ans-3].sort(() => Math.random() - 0.5);
+                return { q: `Engine Power: ${n1} x ${n2} = ?`, a: opts.map(String), c: opts.indexOf(ans), cat: "Tech" };
+            }
+        }
+    }
+
+    function launch() {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        sfx.click();
+        document.getElementById('start-scr').style.display = 'none';
+        next();
+    }
+
+    function next() {
+        const q = generateQuestion();
+        document.getElementById('cat-tag').innerText = q.cat;
+        document.getElementById('q-text').innerText = q.q;
+        const box = document.getElementById('ans-box');
+        box.innerHTML = '';
+
+        q.a.forEach((opt, i) => {
+            const b = document.createElement('button');
+            b.className = 'btn';
+            b.innerText = opt;
+            b.onclick = () => {
+                const btns = document.querySelectorAll('.btn');
+                btns.forEach(btn => btn.style.pointerEvents = 'none');
+                if(i === q.c) {
+                    b.classList.add('correct');
+                    state.xp += 50;
+                    sfx.correct();
+                } else {
+                    b.classList.add('wrong');
+                    btns[q.c].classList.add('correct');
+                    sfx.wrong();
+                }
+                setTimeout(() => {
+                    if(state.xp >= 100) levelUp(); else next();
+                    update();
+                }, 1000);
+            };
+            box.appendChild(b);
+        });
+    }
+
+    function levelUp() {
+        state.lvl++; state.xp = 0;
+        if(state.lvl % 2 === 0 && state.rankIdx < state.ranks.length - 1) state.rankIdx++;
+        sfx.level();
+        document.getElementById('rank-name').innerText = state.ranks[state.rankIdx];
+        document.getElementById('fact-text').innerText = "The footprints on the Moon will stay there for at least 100 million years!";
+        document.getElementById('level-scr').style.display = 'flex';
+    }
+
+    function resume() {
+        sfx.click();
+        document.getElementById('level-scr').style.display = 'none';
+        next();
+        update();
+    }
+
+    function update() {
+        document.getElementById('ui-xp').innerText = state.xp + "/100";
+        document.getElementById('ui-lvl').innerText = state.lvl;
+        document.getElementById('ui-rank').innerText = state.ranks[state.rankIdx];
+    }
+
+    const cvs = document.getElementById('starfield');
+    const ctx = cvs.getContext('2d');
+    function res() { cvs.width = window.innerWidth; cvs.height = window.innerHeight; }
+    function drw() {
+        ctx.fillStyle = '#02020a'; ctx.fillRect(0,0,cvs.width,cvs.height);
+        ctx.fillStyle = 'white';
+        for(let i=0; i<25; i++) ctx.fillRect(Math.random()*cvs.width, Math.random()*cvs.height, 1.5, 1.5);
+        requestAnimationFrame(drw);
+    }
+    window.onresize = res; res(); drw();
+</script>
+</body>
+</html>
